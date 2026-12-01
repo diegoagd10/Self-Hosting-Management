@@ -1,0 +1,28 @@
+# UGOS portal on Tailscale (svc-master). Deploy path: /volume1/docker/ugos-portal
+#   /volume1/docker/ugos-portal/
+#   ├── docker-compose.yml   (this file)
+#   ├── ts.env               TS_AUTHKEY with tag:ugos (chmod 600, emptied after first start)
+#   ├── tailscale/serve.json (ugos-portal-tailscale-serve.json)
+#   └── ts-state/            node identity, survives restarts
+# Serves https://ugos.<TAILNET>.ts.net inside the tailnet only. Userspace mode: it binds no host port,
+# so it never races Traefik for 443 at boot (serving the portal from the host-network tailscale container did).
+name: ugos-portal
+
+services:
+  ts:
+    image: tailscale/tailscale:v1.104.7
+    container_name: ugos-portal-ts
+    restart: unless-stopped
+    env_file: ts.env
+    environment:
+      TS_HOSTNAME: ugos
+      TS_EXTRA_ARGS: --advertise-tags=tag:ugos
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+    extra_hosts:
+      # The UGOS portal listens on the host (9999). UGOS firewall rule 3 allows 172.16.0.0/12.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./ts-state:/var/lib/tailscale
+      - ./tailscale:/config:ro

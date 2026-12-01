@@ -28,7 +28,7 @@ Config files referenced here live in [`svc-master/`](svc-master/).
 | What | URL | Who can reach it |
 |---|---|---|
 | Jellyfin (via Traefik) | `https://jellyfin.local.<YOUR_DOMAIN>` | LAN + Tailscale |
-| UGOS portal | `https://svc-master.<TAILNET>.ts.net` (backup: `https://<NAS_IP>:9443`) | Tailscale (backup: LAN) |
+| UGOS portal | `https://ugos.<TAILNET>.ts.net` (backup: `https://<NAS_IP>:9443`) | Tailscale (backup: LAN) |
 | Traefik dashboard | `https://traefik.<TAILNET>.ts.net` (basic auth) | Tailscale only |
 | SSH | `ssh <NAS_ADMIN_USER>@<NAS_IP>` | LAN + Tailscale, key only |
 
@@ -125,28 +125,31 @@ Notes:
 Tagged devices are not `autogroup:member`, so each tag needs its own grant. Relevant parts of the policy:
 
 ```jsonc
-"tagOwners": { "tag:traefik": [] /* plus the existing tags */ },
+"tagOwners": { "tag:traefik": [], "tag:ugos": [] /* plus the existing tags */ },
 "grants": [
   {"src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ["*"]},
   // Only the home servers through the subnet router, not the whole LAN
   {"src": ["autogroup:member"], "dst": ["<SVC02_IP>/32", "<SVC01_IP>/32", "<NAS_IP>/32"], "ip": ["*"]},
   {"src": ["autogroup:member"], "dst": ["tag:traefik"], "ip": ["tcp:443"]},
+  {"src": ["autogroup:member"], "dst": ["tag:ugos"], "ip": ["tcp:443"]},
 ],
 "tests": [
-  {"src": "laptop", "accept": ["tag:traefik:443", "<NAS_IP>:443"], "deny": ["tag:traefik:22", "<ROUTER_IP>:443"]},
+  {"src": "laptop", "accept": ["tag:traefik:443", "tag:ugos:443", "<NAS_IP>:443"], "deny": ["tag:traefik:22", "tag:ugos:22", "<ROUTER_IP>:443"]},
 ]
 ```
 
-The policy editor runs the tests on save and refuses the change if any fails.
+The policy editor runs the tests on save and refuses the change if any fails. A test that names a machine removed from the tailnet (its `100.x` address) fails with `want: Accept, got: Drop`: point its `hosts` entry at the LAN address that the subnet router serves instead.
 
 ## 8. Tailscale Serve: UGOS portal and Traefik dashboard
 
-**UGOS portal** on the NAS node:
+**UGOS portal** with its own device name in the tailnet: [`svc-master/ugos-portal.yml`](svc-master/ugos-portal.yml), a userspace sidecar (`tag:ugos`) that proxies to the portal on the host through `host.docker.internal:9999` (firewall rule 3 allows the Docker networks).
 
-```bash
-docker exec tailscale tailscale serve --bg --https=443 http://127.0.0.1:9999
-docker exec tailscale tailscale serve status     # persists in ./state across restarts
-```
+Do **not** serve the portal from the NAS node itself (`docker exec tailscale tailscale serve --https=443 ...`): the host-network `tailscale` container then binds `<NAS_TAILSCALE_IP>:443`, and at boot it may win the race for 443 against Traefik, which fails with `address already in use` and is not retried.
+
+1. Add `tag:ugos` to the policy (step 7).
+2. `mkdir -p /volume1/docker/ugos-portal/tailscale`, copy `ugos-portal.yml` to `docker-compose.yml` and [`svc-master/ugos-portal-tailscale-serve.json`](svc-master/ugos-portal-tailscale-serve.json) to `tailscale/serve.json`.
+3. Generate an auth key with **Tags: tag:ugos** (not reusable, 1 day), `./save-tailscale-authkey.sh /volume1/docker/ugos-portal/ts.env`, `docker compose up -d`, then empty `ts.env`.
+4. Open `https://ugos.<TAILNET>.ts.net`.
 
 **Traefik dashboard** with its own device name in the tailnet: the `ts` sidecar in `traefik.yml` (userspace mode, `tag:traefik`, proxies to `http://traefik:8080`).
 
@@ -215,6 +218,10 @@ Expected: the `A0` drop-in survives (UGOS regenerates its own `*_crypt.conf` but
 **Jellyfin uses a lot of CPU**: hardware acceleration is `none` after migrating the config from a server without a GPU. Enable QSV (step 4).
 
 **SSH warning about post-quantum key exchange**: UGOS' `*_crypt.conf` omits `sntrup761x25519`; the `KexAlgorithms` line in the `A0` drop-in fixes it.
+
+**A container does not start after a reboot (`failed to bind host port <NAS_IP>:PORT: cannot assign requested address`)**: Docker starts before the network has its address, and a port bound to a specific IP fails and is not retried. Publish on `0.0.0.0` (or no address) and rely on the UGOS firewall (step 10), as `jellyfin.yml` does.
+
+**Traefik exits at boot with `failed to bind host port 0.0.0.0:443/tcp: address already in use`**: something else on the host holds 443, usually a `tailscale serve --https=443` on the host-network `tailscale` container. Move that service to its own sidecar (step 8), then `tailscale serve reset` and `docker compose up -d --force-recreate traefik` (a plain `docker start` brings it up without its ports).
 
 ## Pending
 
