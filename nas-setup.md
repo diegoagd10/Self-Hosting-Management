@@ -244,8 +244,6 @@ Publishing another app later: put its container on the `proxy` network and add a
 
 **SSH warning about post-quantum key exchange**: UGOS' `*_crypt.conf` omits `sntrup761x25519`; the `KexAlgorithms` line in the `A0` drop-in fixes it.
 
-**Duplicate playlists after moving Navidrome**: the first scan on the NAS imported the `.m3u` files in two music folders as new auto-synced playlists, next to the playlists of the same name that had been edited in the app. The edited ones had the newer track lists; delete the copies created on the day of the move in the web app. If they come back on later scans, set `ND_AUTOIMPORTPLAYLISTS=false`.
-
 ## Pending
 
 - Phone alerts without the UGREEN account (ntfy or Uptime Kuma) during the service migration.
