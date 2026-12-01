@@ -7,6 +7,7 @@ This documentation provides comprehensive guidance for setting up and managing a
 This project covers the deployment of a multi-server self-hosting environment with:
 - **Server 1 (svc-01)**: Main services including Traefik reverse proxy, n8n workflow automation, Homepage dashboard, and Uptime Kuma monitoring
 - **Server 2 (svc-02)**: Database services including PostgreSQL, pgAdmin, Redis, Redis Commander, and Qdrant vector database
+- **NAS (svc-master)**: UGREEN NAS (UGOS Pro) becoming the main Docker host: Traefik, Jellyfin and Tailscale, not exposed to the internet
 
 The infrastructure uses Docker Compose for container orchestration, Portainer for management, and Traefik for SSL termination and routing with Cloudflare DNS challenge.
 
@@ -17,6 +18,7 @@ The infrastructure uses Docker Compose for container orchestration, Portainer fo
 3. **[Services Deployment](services-deployment.md)** - Docker stacks, Portainer usage, and service configurations
 4. **[Backup and Restoration](backup-restoration.md)** - Backup procedures, encryption, and restoration processes
 5. **[Maintenance](maintenance.md)** - Monitoring, updates, troubleshooting, and system management
+6. **[NAS Setup and Hardening](nas-setup.md)** - UGREEN NAS (svc-master): Traefik with a wildcard certificate, Tailscale subnet router and Serve, UGOS firewall, SSH keys only
 
 ## Prerequisites
 
@@ -80,6 +82,6 @@ The infrastructure uses Docker Compose for container orchestration, Portainer fo
 
 ---
 
-**Last Updated**: October 2025
+**Last Updated**: December 2026
 **Ubuntu Version**: 24.04 LTS
 **Docker Version**: Latest stable

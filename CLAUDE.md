@@ -9,6 +9,7 @@ This is a documentation repository for managing a multi-server self-hosted infra
 **Architecture:**
 - **svc-01 (Primary Server)**: Runs Traefik reverse proxy, n8n workflow automation, Homepage dashboard, Uptime Kuma monitoring, and Gitea
 - **svc-02 (Database Server)**: Hosts PostgreSQL, pgAdmin, Redis, Redis Commander, and Qdrant vector database
+- **svc-master (UGREEN NAS, UGOS Pro)**: New main Docker host (Traefik, Jellyfin, Tailscale). Deployed with `docker compose` under `/volume1/docker/<service>`, not Portainer. LAN + Tailscale only. See `nas-setup.md`
 
 **Key Technologies:**
 - Docker Compose for container orchestration
@@ -28,6 +29,7 @@ This is a documentation repository for managing a multi-server self-hosted infra
 │   └── gitea.yaml
 ├── svc-02/          # Docker Compose files for database server
 │   └── databases.yml
+├── svc-master/      # NAS (UGOS Pro): compose files, Traefik dynamic routes, sshd drop-in, helper scripts
 └── *.md             # Documentation files
 ```
 
