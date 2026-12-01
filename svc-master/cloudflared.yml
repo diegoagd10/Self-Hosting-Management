@@ -1,0 +1,28 @@
+# Cloudflare Tunnel on the NAS (svc-master). Deploy path: /volume1/docker/cloudflared
+#   /volume1/docker/cloudflared/
+#   ├── docker-compose.yml   (this file)
+#   └── .env                 TUNNEL_TOKEN (chmod 600, never commit) -> scripts/save-cloudflared-token.sh
+#
+# The ONE exception to "no internet exposure" (see nas-setup.md): outbound connections to Cloudflare only,
+# no published ports, no router changes. Public hostnames are set in the Cloudflare dashboard
+# (Zero Trust > Networks > Tunnels > svc-master > Public hostnames) and point at container names
+# on the "proxy" network, e.g. music.<YOUR_DOMAIN> -> http://navidrome:4533.
+name: cloudflared
+
+services:
+  cloudflared:
+    # Same version as the host service on svc-02, pinned by digest
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file: .env           # TUNNEL_TOKEN
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
