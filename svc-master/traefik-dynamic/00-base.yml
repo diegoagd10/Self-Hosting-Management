@@ -1,0 +1,13 @@
+# Traefik dashboard: "dash" entrypoint (:8080, only inside the "proxy" Docker network),
+# protected with basic auth. Published only by the traefik-ts sidecar.
+http:
+  routers:
+    dashboard:
+      rule: "PathPrefix(`/`)"
+      entryPoints: [dash]
+      service: api@internal
+      middlewares: [auth]
+  middlewares:
+    auth:
+      basicAuth:
+        usersFile: /etc/traefik/usersfile

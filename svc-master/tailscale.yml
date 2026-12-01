@@ -1,0 +1,28 @@
+# Tailscale on the NAS (svc-master). Deploy path: /volume1/docker/tailscale
+# Subnet router ONLY towards the home servers (not the whole LAN), fixed UDP port for the firewall.
+# Also hosts Tailscale Serve for the UGOS portal (configured once with the CLI, kept in ./state):
+#   docker exec tailscale tailscale serve --bg --https=443 http://127.0.0.1:9999
+name: tailscale
+
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.104.7
+    container_name: tailscale
+    hostname: svc-master
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./state:/var/lib/tailscale
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}          # one-off key; empty it in .env after the first start
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_HOSTNAME=svc-master
+      - TS_ROUTES=<SVC02_IP>/32,<SVC01_IP>/32,<NAS_IP>/32
+      - TS_ACCEPT_DNS=false
+      - TS_TAILSCALED_EXTRA_ARGS=--port=41641   # fixed UDP port (allowed in the UGOS firewall)

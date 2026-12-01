@@ -1,0 +1,18 @@
+# Jellyfin on the NAS. "jellyfin" = container name on the "proxy" network.
+# One wildcard certificate (*.local.<YOUR_DOMAIN>) for every service: see nas-setup.md
+# (Troubleshooting) for why per-host certificates failed with Cloudflare.
+http:
+  routers:
+    jellyfin:
+      rule: "Host(`jellyfin.local.<YOUR_DOMAIN>`)"
+      entryPoints: [websecure]
+      service: jellyfin
+      tls:
+        certResolver: cloudflare
+        domains:
+          - main: "*.local.<YOUR_DOMAIN>"
+  services:
+    jellyfin:
+      loadBalancer:
+        servers:
+          - url: "http://jellyfin:8096"
