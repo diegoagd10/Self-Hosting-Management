@@ -1,0 +1,27 @@
+# Navidrome on the NAS (svc-master). Deploy path: /volume1/docker/navidrome
+# Public only through the cloudflared tunnel (see cloudflared.yml): music.<YOUR_DOMAIN> -> http://navidrome:4533.
+# No Traefik route and no LAN port: 4533 is published on the NAS loopback only, for health checks.
+# The music is mounted at the same /music path as on svc-02, so the library in navidrome.db stays valid.
+name: navidrome
+services:
+  navidrome:
+    # Same version as svc-02 (0.64.2), pinned by digest
+    image: deluan/navidrome:0.64.2@sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
+    container_name: navidrome
+    restart: unless-stopped
+    user: "1000:10"          # NAS admin user:admin group (owner of /volume1/docker/navidrome/data)
+    ports:
+      - "127.0.0.1:4533:4533"
+    volumes:
+      - /volume1/docker/navidrome/data:/data
+      - /volume1/media/music:/music:ro
+    environment:
+      - ND_ENABLEDOWNLOADS=true
+      - ND_LOGLEVEL=info
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true
