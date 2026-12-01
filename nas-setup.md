@@ -1,6 +1,6 @@
 # NAS Setup and Hardening (svc-master, UGREEN UGOS Pro)
 
-This guide covers turning a UGREEN NAS running UGOS Pro (`svc-master`) into the main Docker host, with **no exposure to the internet**: access only from the home LAN and through Tailscale. It sets up Traefik with a wildcard certificate, Tailscale as the only subnet router, the UGOS firewall, SSH with keys only, and the UGOS account settings.
+This guide covers turning a UGREEN NAS running UGOS Pro (`svc-master`) into the main Docker host, with **no exposure to the internet**: access only from the home LAN and through Tailscale. The one exception is Navidrome, published through an outbound-only Cloudflare Tunnel (see [section 13](#13-public-apps-through-cloudflare-tunnel-navidrome)). It sets up Traefik with a wildcard certificate, Tailscale as the only subnet router, the UGOS firewall, SSH with keys only, and the UGOS account settings.
 
 Config files referenced here live in [`svc-master/`](svc-master/).
 
@@ -31,6 +31,7 @@ Config files referenced here live in [`svc-master/`](svc-master/).
 | UGOS portal | `https://svc-master.<TAILNET>.ts.net` (backup: `https://<NAS_IP>:9443`) | Tailscale (backup: LAN) |
 | Traefik dashboard | `https://traefik.<TAILNET>.ts.net` (basic auth) | Tailscale only |
 | SSH | `ssh <NAS_ADMIN_USER>@<NAS_IP>` | LAN + Tailscale, key only |
+| Navidrome (via Cloudflare Tunnel) | `https://music.<YOUR_DOMAIN>` | Internet (Navidrome login) |
 
 ## 1. Free ports 80/443 for Traefik
 
@@ -206,6 +207,33 @@ curl -s https://jellyfin.local.<YOUR_DOMAIN>/health                       # Heal
 
 Expected: the `A0` drop-in survives (UGOS regenerates its own `*_crypt.conf` but not ours), the firewall stays on Deny, 80/443 stay with Traefik, and all containers restart.
 
+## 13. Public apps through Cloudflare Tunnel (Navidrome)
+
+Navidrome is the only service reachable from the internet, at `https://music.<YOUR_DOMAIN>`. It goes through a Cloudflare Tunnel: `cloudflared` only opens **outbound** connections to Cloudflare, so there are no published ports, no router port forwarding and no firewall rules. Only the hostnames listed in the tunnel are reachable, and Navidrome's own login protects it.
+
+Files: [`svc-master/cloudflared.yml`](svc-master/cloudflared.yml) and [`svc-master/navidrome.yml`](svc-master/navidrome.yml). Both images are pinned by digest; to update, change the tag and the digest together.
+
+**Tunnel (once):**
+
+1. Cloudflare Zero Trust > Networks > Tunnels > **Create a tunnel** > Cloudflared, named `svc-master`. Copy the token from the install screen; skip installing and skip public hostnames.
+2. On the NAS, copy `cloudflared.yml` to `/volume1/docker/cloudflared/docker-compose.yml` and store the token (hidden prompt, writes `.env` with mode 600):
+
+   ```bash
+   ./save-cloudflared-token.sh /volume1/docker/cloudflared/.env
+   cd /volume1/docker/cloudflared && docker compose up -d
+   ```
+
+3. `docker logs cloudflared` must show 4× `Registered tunnel connection`, and the dashboard shows the tunnel as **Healthy** with no routes.
+
+**Navidrome:** deployed in `/volume1/docker/navidrome`, runs as `1000:10`, data in `./data` (mode 700), music read-only from `/volume1/media/music` mounted at `/music`. Port 4533 is published on the NAS loopback only, for health checks; there is no Traefik route.
+
+- Moving it from another server: stop the old container (a clean stop folds the WAL into `navidrome.db`), extract its data folder into the empty `data/` **as the NAS user** (files become `1000:10`), `chmod 700 data`, then `docker compose up -d`. Keep the music at the same `/music` path inside the container so the library stays valid: the first scan must log `tracksImported=0 tracksMissing=0`.
+- Checks: `curl -s http://127.0.0.1:4533/ping` on the NAS, and from the tunnel's network: `docker run --rm --network proxy curlimages/curl:8.11.1 -s http://navidrome:4533/ping`.
+
+**Publish the hostname:** tunnel `svc-master` > Routes > **Add route** > Published application: subdomain `music`, domain `<YOUR_DOMAIN>`, service `HTTP` → `navidrome:4533`. Accept overwriting the existing DNS record (it becomes a proxied CNAME to the tunnel). If the hostname belonged to another tunnel, remove it there first.
+
+Publishing another app later: put its container on the `proxy` network and add another published application to the same tunnel. Nothing else changes on the NAS.
+
 ## Troubleshooting
 
 **Let's Encrypt DNS-01 times out for specific hostnames** (`authoritative nameservers ... did not return the expected TXT record`): Cloudflare stored the `_acme-challenge.<host>.local` TXT record (visible in the API) but never served it for some names, even when created manually, while other names worked instantly. Requesting a wildcard (`*.local.<YOUR_DOMAIN>`, challenge at `_acme-challenge.local`) worked, covers every future service, and keeps service names out of Certificate Transparency logs. Configure it with `tls.domains[].main` on each router (see `traefik-dynamic/jellyfin.yml`).
@@ -215,6 +243,8 @@ Expected: the `A0` drop-in survives (UGOS regenerates its own `*_crypt.conf` but
 **Jellyfin uses a lot of CPU**: hardware acceleration is `none` after migrating the config from a server without a GPU. Enable QSV (step 4).
 
 **SSH warning about post-quantum key exchange**: UGOS' `*_crypt.conf` omits `sntrup761x25519`; the `KexAlgorithms` line in the `A0` drop-in fixes it.
+
+**Duplicate playlists after moving Navidrome**: the first scan on the NAS imported the `.m3u` files in two music folders as new auto-synced playlists, next to the playlists of the same name that had been edited in the app. The edited ones had the newer track lists; delete the copies created on the day of the move in the web app. If they come back on later scans, set `ND_AUTOIMPORTPLAYLISTS=false`.
 
 ## Pending
 
