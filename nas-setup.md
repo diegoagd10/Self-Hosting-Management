@@ -1,6 +1,6 @@
 # NAS Setup and Hardening (svc-master, UGREEN UGOS Pro)
 
-This guide covers turning a UGREEN NAS running UGOS Pro (`svc-master`) into the main Docker host, with **no exposure to the internet**: access only from the home LAN and through Tailscale. The one exception is Navidrome, published through an outbound-only Cloudflare Tunnel (see [section 13](#13-public-apps-through-cloudflare-tunnel-navidrome)). It sets up Traefik with a wildcard certificate, Tailscale as the only subnet router, the UGOS firewall, SSH with keys only, and the UGOS account settings.
+This guide covers turning a UGREEN NAS running UGOS Pro (`svc-master`) into the main Docker host, with **no exposure to the internet**: access only from the home LAN and through Tailscale. The exceptions are Navidrome and Open Calorie Tracker, published through an outbound-only Cloudflare Tunnel (see [section 13](#13-public-apps-through-cloudflare-tunnel-navidrome) and [section 14](#14-open-calorie-tracker-deployed-from-github)). It sets up Traefik with a wildcard certificate, Tailscale as the only subnet router, the UGOS firewall, SSH with keys only, and the UGOS account settings.
 
 Config files referenced here live in [`svc-master/`](svc-master/).
 
@@ -15,6 +15,8 @@ Config files referenced here live in [`svc-master/`](svc-master/).
 | `<TAILNET>` | Tailnet DNS name | `tailXXXX` (`*.tailXXXX.ts.net`) |
 | `<NAS_ADMIN_USER>` | UGOS admin user | `admin-user` |
 | `<ROUTER_IP>` | Home router | `192.168.4.1` |
+| `<NAS_TS_IP>` | NAS address in the tailnet (`tailscale ip -4` in the `tailscale` container) | `100.x.y.z` |
+| `<DEPLOY_PUBLIC_KEY>` | Public half of GitHub's calorie deploy key, type and blob only | `ssh-ed25519 AAAA...` |
 
 ## Prerequisites
 
@@ -30,8 +32,9 @@ Config files referenced here live in [`svc-master/`](svc-master/).
 | Jellyfin (via Traefik) | `https://jellyfin.local.<YOUR_DOMAIN>` | LAN + Tailscale |
 | UGOS portal | `https://svc-master.<TAILNET>.ts.net` (backup: `https://<NAS_IP>:9443`) | Tailscale (backup: LAN) |
 | Traefik dashboard | `https://traefik.<TAILNET>.ts.net` (basic auth) | Tailscale only |
-| SSH | `ssh <NAS_ADMIN_USER>@<NAS_IP>` | LAN + Tailscale, key only |
+| SSH | `ssh <NAS_ADMIN_USER>@<NAS_IP>` (or `<NAS_TS_IP>`, through Tailscale Serve) | LAN + Tailscale, key only |
 | Navidrome (via Cloudflare Tunnel) | `https://music.<YOUR_DOMAIN>` | Internet (Navidrome login) |
+| Open Calorie Tracker (via Cloudflare Tunnel) | `https://calorie.<YOUR_DOMAIN>`, `https://calorie-api.<YOUR_DOMAIN>` | Internet (app login, API keys) |
 
 ## 1. Free ports 80/443 for Traefik
 
@@ -132,11 +135,17 @@ Tagged devices are not `autogroup:member`, so each tag needs its own grant. Rele
   // Only the home servers through the subnet router, not the whole LAN
   {"src": ["autogroup:member"], "dst": ["<SVC02_IP>/32", "<SVC01_IP>/32", "<NAS_IP>/32"], "ip": ["*"]},
   {"src": ["autogroup:member"], "dst": ["tag:traefik"], "ip": ["tcp:443"]},
+  // GitHub's deploy runner (section 14): SSH to the NAS's tailnet address only
+  {"src": ["tag:ci"], "dst": ["svc-master"], "ip": ["tcp:22"]},
 ],
+"hosts": { "svc-master": "<NAS_TS_IP>" },
 "tests": [
   {"src": "laptop", "accept": ["tag:traefik:443", "<NAS_IP>:443"], "deny": ["tag:traefik:22", "<ROUTER_IP>:443"]},
+  {"src": "tag:ci", "accept": ["svc-master:22"], "deny": ["svc-master:443", "<NAS_IP>:22", "<ROUTER_IP>:443"]},
 ]
 ```
+
+A test that denies `svc-master:22` to `tag:ci` (left from before the move) makes the editor refuse the new grant: merge it into the `tag:ci` test above.
 
 The policy editor runs the tests on save and refuses the change if any fails.
 
@@ -234,6 +243,57 @@ Files: [`svc-master/cloudflared.yml`](svc-master/cloudflared.yml) and [`svc-mast
 
 Publishing another app later: put its container on the `proxy` network and add another published application to the same tunnel. Nothing else changes on the NAS.
 
+## 14. Open Calorie Tracker (deployed from GitHub)
+
+Open Calorie Tracker is public at `https://calorie.<YOUR_DOMAIN>` (web app) and `https://calorie-api.<YOUR_DOMAIN>` (API and MCP), through the `svc-master` tunnel. It is the only NAS app deployed by CI. The Deploy workflow in `diegoagd10/open-calorie-tracker` (`.github/workflows/deploy.yml`) builds the images, joins the tailnet as `tag:ci` and sends `check` or `deploy <sha>` over SSH. On the NAS, `deploy/calorie-deploy` backs up the SQLite database, switches the containers, and rolls back if the new version is unhealthy.
+
+**Files in `/volume1/docker/calorie`:**
+
+| Path | What |
+|---|---|
+| `docker-compose.yml` | The app repo's own file, copied unchanged |
+| `docker-compose.override.yml` | [`svc-master/calorie.yml`](svc-master/calorie.yml) |
+| `.env` (600) | `JWT_SECRET`, `API_KEY_SECRET`, `OPEN_FOOD_FACTS_USER_AGENT`, `DATA_PATH=/volume1/docker/calorie/data` |
+| `data/` (700) | `sqlite.db` |
+| `deploy/` (700) | Backups, logs, lock and journal of the deploy script |
+
+The script itself is `~/bin/calorie-deploy`, a copy of `deploy/calorie-deploy` from the app repo's `main`. New files and folders on `/volume1` open up to every user (`rwxrwxrwx` through ACLs), and `sed -i` writes a new file: run `chmod` after every edit of `.env` and after unpacking `data/`.
+
+**SSH for the deploy key.** Two UGOS behaviours get in the way:
+
+1. UGOS adds a `UG_SSH_INPUT` chain that runs before the firewall profile and accepts port 22 only from `192.168.0.0/16`, `10.0.0.0/8` and `172.16.0.0/12`. SSH to `<NAS_TS_IP>` is dropped. Tailscale Serve forwards it to the LAN address (kept in `./state`):
+
+   ```bash
+   docker exec tailscale tailscale serve --bg --tcp 22 tcp://<NAS_IP>:22
+   ```
+
+   sshd then sees every SSH over the tailnet as coming from `<NAS_IP>`. Keep passwords off: five failures from any tailnet client would make the auto block lock out `<NAS_IP>` for a day.
+2. `/etc/ssh/sshd_config` ends with `ForceCommand /etc/ssh/force_command.sh`. It overrides `command=` in `authorized_keys`, and for admin users it runs any command sent. A drop-in sends the deploy key to the script instead and leaves every other login to UGOS:
+   - [`svc-master/sshd-A1-calorie-deploy.conf`](svc-master/sshd-A1-calorie-deploy.conf) → `/etc/ssh/sshd_config.d/A1-calorie-deploy.conf` (root, 644)
+   - [`svc-master/calorie-deploy-gate.sh`](svc-master/calorie-deploy-gate.sh) → `/etc/ssh/calorie-deploy-gate.sh` (root, 755), with `<DEPLOY_PUBLIC_KEY>` filled in
+
+   Then, with a second session open as a lifeline: `sudo sshd -t && sudo systemctl reload ssh`. Check: `sudo sshd -T -C user=<NAS_ADMIN_USER>,host=h,addr=100.64.1.1 | grep forcecommand` prints the gate, and a new `ssh nas hostname` still works.
+
+**Deploy key** in `~/.ssh/authorized_keys` (`command=` stays as a second guard):
+
+```
+restrict,from="<NAS_IP>",command="CALORIE_STACK=/volume1/docker/calorie CALORIE_STATE=/volume1/docker/calorie/deploy /home/<NAS_ADMIN_USER>/bin/calorie-deploy" <DEPLOY_PUBLIC_KEY> github-deploy-open-calorie-tracker
+```
+
+**GitHub settings** (environment `production`): `DEPLOY_HOST=<NAS_TS_IP>`, `DEPLOY_KNOWN_HOSTS` = output of `ssh-keyscan -t ed25519 <NAS_TS_IP>`, `DEPLOY_USER=<NAS_ADMIN_USER>`, `DEPLOY_SSH_KEY` (private half). The repo variable `DEPLOY_ON_MERGE=true` deploys every merge to `main` once CI passes. Grant and test for `tag:ci`: [section 7](#7-tailscale-access-policy).
+
+**Checks:**
+
+- From GitHub: run the Deploy workflow with `action=check`. The job summary ends with `RESULT ok`.
+- On the NAS: `SSH_ORIGINAL_COMMAND=check CALORIE_STACK=/volume1/docker/calorie CALORIE_STATE=/volume1/docker/calorie/deploy ~/bin/calorie-deploy`. UGOS's ForceCommand fills `SSH_ORIGINAL_COMMAND` on every session, so pass the request there, not as an argument.
+
+**Moving it from another server:**
+
+1. Stop the old stack with `docker compose stop`; a clean stop folds the WAL into `sqlite.db`.
+2. Copy the data folder through your laptop: `ssh old 'tar -C <parent> -cf - data' | ssh nas 'tar -C /volume1/docker/calorie -xf -'`. Then `chmod 700 data` and `chmod 600 data/*`.
+3. Pull the images of the exact version the old server ran, tag them `calorie-{api,web}:latest`, and run `docker compose up -d --no-build --pull never --wait`.
+4. Move both hostnames to the `svc-master` tunnel, as in section 13. A 521 for a few seconds after saving is Cloudflare updating DNS.
+
 ## Troubleshooting
 
 **Let's Encrypt DNS-01 times out for specific hostnames** (`authoritative nameservers ... did not return the expected TXT record`): Cloudflare stored the `_acme-challenge.<host>.local` TXT record (visible in the API) but never served it for some names, even when created manually, while other names worked instantly. Requesting a wildcard (`*.local.<YOUR_DOMAIN>`, challenge at `_acme-challenge.local`) worked, covers every future service, and keeps service names out of Certificate Transparency logs. Configure it with `tls.domains[].main` on each router (see `traefik-dynamic/jellyfin.yml`).
@@ -242,9 +302,14 @@ Publishing another app later: put its container on the `proxy` network and add a
 
 **Jellyfin uses a lot of CPU**: hardware acceleration is `none` after migrating the config from a server without a GPU. Enable QSV (step 4).
 
+**SSH to `<NAS_TS_IP>` times out, while other ports and the LAN address work**: UGOS's `UG_SSH_INPUT` chain drops port 22 from anything outside the private IPv4 ranges, Tailscale included, before the firewall profile is checked. It isn't shown in the Control Panel. Use the Tailscale Serve forward in section 14, or connect to `<NAS_IP>` through the subnet route.
+
+**`command=` in `authorized_keys` is ignored**: UGOS's `ForceCommand /etc/ssh/force_command.sh` takes precedence and runs whatever the client sends for admin users. Restrict keys with a `ForceCommand` in an `sshd_config.d` drop-in instead (section 14).
+
 **SSH warning about post-quantum key exchange**: UGOS' `*_crypt.conf` omits `sntrup761x25519`; the `KexAlgorithms` line in the `A0` drop-in fixes it.
 
 ## Pending
 
 - Phone alerts without the UGREEN account (ntfy or Uptime Kuma) during the service migration.
+- Retire Open Calorie Tracker on svc-01 once it has run well on the NAS for a week: remove its deploy key and stack there, the `tag:ci` grant to svc-01, and the empty `svc_01` tunnel.
 - Migrate the remaining services from svc-01/svc-02, then point the `*.local` wildcard at the NAS and retire the old servers (remove their DHCP reservations and Tailscale nodes).

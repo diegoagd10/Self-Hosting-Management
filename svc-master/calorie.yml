@@ -1,0 +1,21 @@
+# Open Calorie Tracker on the NAS (svc-master). Deploy path: /volume1/docker/calorie
+# This file is docker-compose.override.yml there. docker-compose.yml is the app repo's own file
+# (diegoagd10/open-calorie-tracker), copied unchanged; images are built by GitHub, never on the NAS.
+# Public only through the cloudflared tunnel: calorie.<YOUR_DOMAIN> -> http://calorie-web:3000,
+# calorie-api.<YOUR_DOMAIN> -> http://calorie-api:3001. The base file keeps 127.0.0.1:3010/3011
+# published: deploy/calorie-deploy health-checks through them, so do not remove them.
+name: calorie
+services:
+  api:
+    networks:
+      default: {}
+      proxy:
+        aliases: [calorie-api]
+  web:
+    networks:
+      default: {}
+      proxy:
+        aliases: [calorie-web]
+networks:
+  proxy:
+    external: true
