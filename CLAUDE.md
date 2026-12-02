@@ -9,7 +9,7 @@ This is a documentation repository for managing a multi-server self-hosted infra
 **Architecture:**
 - **svc-01 (Primary Server)**: Runs Traefik reverse proxy, n8n workflow automation, Homepage dashboard, Uptime Kuma monitoring, and Gitea
 - **svc-02 (Database Server)**: Hosts PostgreSQL, pgAdmin, Redis, Redis Commander, and Qdrant vector database
-- **svc-master (UGREEN NAS, UGOS Pro)**: New main Docker host (Traefik, Jellyfin, Navidrome, Tailscale, cloudflared). Deployed with `docker compose` under `/volume1/docker/<service>`, not Portainer. LAN + Tailscale only, except Navidrome, which is public at `music.<domain>` through an outbound-only Cloudflare Tunnel (no open ports). See `nas-setup.md`
+- **svc-master (UGREEN NAS, UGOS Pro)**: New main Docker host (Traefik, Jellyfin, Navidrome, Tailscale, cloudflared). Deployed with `docker compose` under `/volume1/docker/<service>`, not Portainer. LAN + Tailscale only, except Navidrome (`music.<domain>`) and Open Calorie Tracker (`calorie.<domain>`), which are public through an outbound-only Cloudflare Tunnel (no open ports). Open Calorie Tracker is deployed by GitHub Actions from its own repo, which documents it. See `nas-setup.md`
 
 **Key Technologies:**
 - Docker Compose for container orchestration

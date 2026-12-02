@@ -1,6 +1,6 @@
 # NAS Setup and Hardening (svc-master, UGREEN UGOS Pro)
 
-This guide covers turning a UGREEN NAS running UGOS Pro (`svc-master`) into the main Docker host, with **no exposure to the internet**: access only from the home LAN and through Tailscale. The one exception is Navidrome, published through an outbound-only Cloudflare Tunnel (see [section 13](#13-public-apps-through-cloudflare-tunnel-navidrome)). It sets up Traefik with a wildcard certificate, Tailscale as the only subnet router, the UGOS firewall, SSH with keys only, and the UGOS account settings.
+This guide covers turning a UGREEN NAS running UGOS Pro (`svc-master`) into the main Docker host, with **no exposure to the internet**: access only from the home LAN and through Tailscale. The exceptions are Navidrome and Open Calorie Tracker, published through an outbound-only Cloudflare Tunnel (see [section 13](#13-public-apps-through-cloudflare-tunnel-navidrome) and [section 14](#14-open-calorie-tracker)). It sets up Traefik with a wildcard certificate, Tailscale as the only subnet router, the UGOS firewall, SSH with keys only, and the UGOS account settings.
 
 Config files referenced here live in [`svc-master/`](svc-master/).
 
@@ -32,6 +32,7 @@ Config files referenced here live in [`svc-master/`](svc-master/).
 | Traefik dashboard | `https://traefik.<TAILNET>.ts.net` (basic auth) | Tailscale only |
 | SSH | `ssh <NAS_ADMIN_USER>@<NAS_IP>` | LAN + Tailscale, key only |
 | Navidrome (via Cloudflare Tunnel) | `https://music.<YOUR_DOMAIN>` | Internet (Navidrome login) |
+| Open Calorie Tracker (via Cloudflare Tunnel) | `https://calorie.<YOUR_DOMAIN>`, `https://calorie-api.<YOUR_DOMAIN>` | Internet (app login, API keys) |
 
 ## 1. Free ports 80/443 for Traefik
 
@@ -233,6 +234,17 @@ Files: [`svc-master/cloudflared.yml`](svc-master/cloudflared.yml) and [`svc-mast
 **Publish the hostname:** tunnel `svc-master` > Routes > **Add route** > Published application: subdomain `music`, domain `<YOUR_DOMAIN>`, service `HTTP` → `navidrome:4533`. Accept overwriting the existing DNS record (it becomes a proxied CNAME to the tunnel). If the hostname belonged to another tunnel, remove it there first.
 
 Publishing another app later: put its container on the `proxy` network and add another published application to the same tunnel. Nothing else changes on the NAS.
+
+## 14. Open Calorie Tracker
+
+Open Calorie Tracker runs in `/volume1/docker/calorie` (compose project `calorie`, on the `proxy` network) and is public through the `svc-master` tunnel: `calorie.<YOUR_DOMAIN>` goes to `calorie-web:3000`, and `calorie-api.<YOUR_DOMAIN>` to `calorie-api:3001`.
+
+The other apps are set up by hand; this one isn't. GitHub Actions in [diegoagd10/open-calorie-tracker](https://github.com/diegoagd10/open-calorie-tracker) deploys every merge to `main`, reaching the NAS over Tailscale as `tag:ci` (SSH only). For that, the NAS carries two SSH changes:
+
+- a Tailscale Serve forward of port 22
+- an sshd drop-in, `A1-calorie-deploy.conf`, that limits the deploy key to the deploy script
+
+How it works, and how to set it up again, is in that repo's [`deploy/README.md`](https://github.com/diegoagd10/open-calorie-tracker/blob/main/deploy/README.md).
 
 ## Troubleshooting
 
