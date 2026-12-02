@@ -33,6 +33,8 @@ Config files referenced here live in [`svc-master/`](svc-master/).
 | SSH | `ssh <NAS_ADMIN_USER>@<NAS_IP>` | LAN + Tailscale, key only |
 | Navidrome (via Cloudflare Tunnel) | `https://music.<YOUR_DOMAIN>` | Internet (Navidrome login) |
 | Open Calorie Tracker (via Cloudflare Tunnel) | `https://calorie.<YOUR_DOMAIN>`, `https://calorie-api.<YOUR_DOMAIN>` | Internet (app login, API keys) |
+| toolshed dashboard | `https://toolshed-admin.<TAILNET>.ts.net` (owner password) | Tailscale only (your devices) |
+| toolshed for agents | `https://toolshed.<TAILNET>.ts.net` (agent keys) | Tailscale only (your devices and agent tags) |
 
 ## 1. Free ports 80/443 for Traefik
 
@@ -245,6 +247,12 @@ The other apps are set up by hand; this one isn't. GitHub Actions in [diegoagd10
 - an sshd drop-in, `A1-calorie-deploy.conf`, that limits the deploy key to the deploy script
 
 How it works, and how to set it up again, is in that repo's [`deploy/README.md`](https://github.com/diegoagd10/open-calorie-tracker/blob/main/deploy/README.md).
+
+## 15. toolshed
+
+toolshed, a server of tools for agents, runs in `/volume1/docker/toolshed` (compose project `toolshed`). It has two Tailscale nodes of its own and nothing on the `proxy` network: `toolshed` serves the agents, and `toolshed-admin` serves the dashboard. Each is tailnet only, like the Traefik dashboard.
+
+It is deployed by hand from [diegoagd10/toolshed](https://github.com/diegoagd10/toolshed), which documents the setup, the deploys and the rollback in [`docs/deployment.md`](https://github.com/diegoagd10/toolshed/blob/main/docs/deployment.md).
 
 ## Troubleshooting
 
