@@ -259,5 +259,4 @@ How it works, and how to set it up again, is in that repo's [`deploy/README.md`]
 ## Pending
 
 - Phone alerts without the UGREEN account (ntfy or Uptime Kuma) during the service migration.
-- Retire Open Calorie Tracker on svc-01 once it has run well on the NAS for a week.
 - Migrate the remaining services from svc-01/svc-02, then point the `*.local` wildcard at the NAS and retire the old servers (remove their DHCP reservations and Tailscale nodes).
